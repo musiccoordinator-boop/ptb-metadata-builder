@@ -230,7 +230,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
 .empty-state h3 { font-family: 'Barlow Condensed', sans-serif; font-size: 16px; color: var(--text-mid); letter-spacing: 0.05em; text-transform: uppercase; }
 .empty-state p { font-size: 12px; max-width: 200px; line-height: 1.5; }
 
-.toast { position: fixed; bottom: 24px; right: 24px; background: var(--surface3); border: 1px solid var(--border-hover); border-radius: var(--radius-lg); padding: 10px 16px; font-size: 13px; color: var(--text); z-index: 1000; transform: translateY(80px); opacity: 0; transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.toast { position: fixed; bottom: 24px; right: 24px; max-width: 460px; line-height: 1.4; background: var(--surface3); border: 1px solid var(--border-hover); border-radius: var(--radius-lg); padding: 10px 16px; font-size: 13px; color: var(--text); z-index: 1000; transform: translateY(80px); opacity: 0; transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
 .toast.show { transform: translateY(0); opacity: 1; }
 .toast.success { border-color: var(--ptb-teal); color: var(--ptb-teal-bright); }
 
@@ -276,6 +276,8 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
     <span class="logo-module">Metadata Builder</span>
   </div>
   <div class="header-actions">
+    <input type="file" id="csvImportInput" accept=".csv,.tsv,.txt,text/csv" style="display:none" onchange="onImportFile(this)">
+    <button class="btn btn-ghost btn-sm" onclick="openImport()" title="Load a SourceAudio / ProTunes or Tunesat CSV to edit and re-export (or drop the file anywhere on the page)">⬆ Import CSV</button>
     <button class="btn btn-ghost btn-sm" onclick="openAdmin()">⚙ Admin</button>
     <button class="btn btn-ghost btn-sm" onclick="clearAll()">Clear all</button>
   </div>
@@ -305,8 +307,9 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
     <div id="emptyForm" class="empty-state">
       <div style="font-size:36px;margin-bottom:8px">🎛️</div>
       <h3>No track selected</h3>
-      <p>Create a new track or select one from the left.</p>
+      <p>Create a new track, select one from the left, or import an existing metadata CSV.</p>
       <button class="btn btn-teal" onclick="newTrack()" style="margin-top:12px">+ New track</button>
+      <button class="btn btn-ghost btn-sm" onclick="openImport()">⬆ Import a CSV to edit</button>
     </div>
 
     <div id="trackForm" style="display:none">
@@ -1657,8 +1660,8 @@ function freshEntry(title='',isAlt=false) {
   // workTitle, altTitle1-4, duration and library are Tunesat-only extras, read from the full mix.
   return { title, isAlt, catalog:'', label:"Producer's Toolbox", album:'', albumCode:'', artist:[], tempo:'', bpm:'', genre:[], hasVocals:'', explicit:'', isrc:'', description:[], styleOf:[], moods:[], styles:[], instruments:[], filmGenres:[], subGenres:[], publishers:[blankPublisher()], writers:[blankWriter()], workTitle:'', altTitle1:'', altTitle2:'', altTitle3:'', altTitle4:'', duration:'', library:"Producer's Toolbox" };
 }
-function blankPublisher(){ return {company:'',pro:'',ipi:'',share:'',role:'Original Publisher',custom:false}; }
-function blankWriter(){ return {firstName:'',lastName:'',pro:'',ipi:'',share:'',publisher:'',role:'Composer/Writer',searchVal:''}; }
+function blankPublisher(){ return {company:'',pro:'',ipi:'',share:'',role:'Original Publisher',custom:false,collectionShare:'',collectionTerritory:''}; }
+function blankWriter(){ return {firstName:'',lastName:'',company:'',pro:'',ipi:'',share:'',publisher:'',role:'Composer/Writer',searchVal:''}; }
 
 // ─── CONFIRM DIALOG ────────────────────────────────────────────────
 // Replaces the browser's confirm(), which sandboxed/embedded previews silently block (it returns false, so nothing happened).
@@ -1702,6 +1705,18 @@ function onCatalogChange(val) {
   saveToStorage();
 }
 
+// Sets a form control; a dropdown gets an extra option when the value isn't one of its choices (e.g. from an imported CSV)
+function setFieldValue(el,v){
+  v=v||'';
+  if(el.tagName==='SELECT'&&v&&![...el.options].some(o=>o.value===v)){const o=document.createElement('option');o.value=v;o.textContent=v;el.appendChild(o);}
+  el.value=v;
+}
+// <option> list for a dropdown, adding the current value if it isn't in the list
+function optionList(list,current){
+  const items=current&&!list.includes(current)?[...list,current]:list;
+  return items.map(p=>`<option value="${escAttr(p)}" ${current===p?'selected':''}>${escAttr(p)}</option>`).join('');
+}
+
 function populateAlbumDropdown() {
   const sel=document.getElementById('f_album'); if(!sel)return;
   const entry=getCurrentEntry(); 
@@ -1714,7 +1729,8 @@ function populateAlbumDropdown() {
       return true;
   });
 
-  sel.innerHTML='<option value="">–</option>'+availableAlbums.map(a=>`<option value="${a.name}" ${currentAlb===a.name?'selected':''}>${a.name}</option>`).join('');
+  if(currentAlb && !availableAlbums.some(a=>a.name===currentAlb)) availableAlbums.push({name:currentAlb}); // e.g. an album from an imported CSV
+  sel.innerHTML='<option value="">–</option>'+availableAlbums.map(a=>`<option value="${escAttr(a.name)}" ${currentAlb===a.name?'selected':''}>${escAttr(a.name)}</option>`).join('');
 }
 
 function onAlbumChange(val) {
@@ -1818,6 +1834,7 @@ function addAlternate() {
   const g=getCurrentTrackGroup();if(!g)return;
   const alt=JSON.parse(JSON.stringify(g.fullMix));
   alt.title=g.fullMix.title+' (Alt '+(g.alternates.length+1)+')';alt.isAlt=true;
+  if(alt.extra)TRACK_ONLY_EXTRAS.forEach(h=>delete alt.extra[h]);alt.duration='';
   g.alternates.push(alt);currentAltIndex=g.alternates.length-1;
   renderTrackList();loadEntryIntoForm();saveToStorage();
 }
@@ -1869,7 +1886,7 @@ function loadEntryIntoForm() {
   document.getElementById('formTrackType').textContent=entry.isAlt?'ALTERNATE VERSION':'FULL MIX';
   
   // Basic & musical string fields
-  ['catalog','label','albumCode','tempo','bpm','hasVocals','explicit','isrc'].forEach(f=>{const el=document.getElementById('f_'+f);if(el)el.value=entry[f]||'';});
+  ['catalog','label','albumCode','tempo','bpm','hasVocals','explicit','isrc'].forEach(f=>{const el=document.getElementById('f_'+f);if(el)setFieldValue(el,entry[f]);});
   
   populateAlbumDropdown();
   
@@ -1976,7 +1993,7 @@ function renderTags(field) {
     return;
   }
 
-  container.innerHTML = e[field].map(p => `<div class="desc-tag">${p}<span class="desc-tag-x" onclick="removeTag('${field}','${p.replace(/'/g,"\\'").replace(/"/g,'&quot;')}')">×</span></div>`).join('');
+  container.innerHTML = e[field].map(p => `<div class="desc-tag">${escAttr(p)}<span class="desc-tag-x" onclick="removeTag('${field}','${p.replace(/'/g,"\\'").replace(/"/g,'&quot;')}')">×</span></div>`).join('');
 }
 
 function removeTag(field, phrase) {
@@ -2088,12 +2105,12 @@ function renderPublisherBlocks(){
       <div class="field-grid cols-2">
         <div class="field"><label class="field-label">Company <span class="req">*</span></label>
           ${publisherCompanyHtml(pub,i,'updatePublisher','pubName_')}</div>
-        <div class="field"><label class="field-label">PRO Affiliation <span class="req">*</span></label><select onchange="updatePublisher(${i},'pro',this.value)"><option value="">–</option>${PROS.map(p=>`<option ${pub.pro===p?'selected':''}>${p}</option>`).join('')}</select></div>
+        <div class="field"><label class="field-label">PRO Affiliation <span class="req">*</span></label><select onchange="updatePublisher(${i},'pro',this.value)"><option value="">–</option>${optionList(PROS,pub.pro)}</select></div>
         <div class="field"><label class="field-label">CAE/IPI <span class="req">*</span></label><input type="text" value="${pub.ipi||''}" placeholder="e.g., 123456789" oninput="updatePublisher(${i},'ipi',this.value)"></div>
         <div class="field"><label class="field-label">Ownership Share <span class="req">*</span></label><input type="text" value="${pub.share||''}" placeholder="e.g., 100" oninput="updatePublisher(${i},'share',this.value)"></div>
         <div class="field"><label class="field-label">Role <span class="req">*</span></label>
           <select onchange="updatePublisher(${i},'role',this.value)">
-            <option value="Original Publisher" ${pub.role==='Original Publisher'?'selected':''}>Original Publisher</option>
+            ${optionList(['Original Publisher'],pub.role||'Original Publisher')}
           </select>
         </div>
       </div></div>`).join('');
@@ -2130,15 +2147,13 @@ function renderWriterBlocks(){
           </div></div>
         <div class="field"><label class="field-label">First Name <span class="req">*</span></label><input type="text" value="${escAttr(w.firstName||'')}" oninput="updateWriter(${i},'firstName',this.value)"></div>
         <div class="field"><label class="field-label">Last Name <span class="req">*</span></label><input type="text" value="${escAttr(w.lastName||'')}" oninput="updateWriter(${i},'lastName',this.value)"></div>
-        <div class="field"><label class="field-label">PRO Affiliation <span class="req">*</span></label><select onchange="updateWriter(${i},'pro',this.value)"><option value="">–</option>${PROS.map(p=>`<option ${w.pro===p?'selected':''}>${p}</option>`).join('')}</select></div>
+        <div class="field"><label class="field-label">PRO Affiliation <span class="req">*</span></label><select onchange="updateWriter(${i},'pro',this.value)"><option value="">–</option>${optionList(PROS,w.pro)}</select></div>
         <div class="field"><label class="field-label">CAE/IPI <span class="req">*</span></label><input type="text" value="${w.ipi||''}" placeholder="e.g., 123456789" oninput="updateWriter(${i},'ipi',this.value)"></div>
         <div class="field"><label class="field-label">Ownership Share <span class="req">*</span></label><input type="text" value="${w.share||''}" placeholder="e.g., 100" oninput="updateWriter(${i},'share',this.value)"></div>
         <div class="field"><label class="field-label">Publishing Interest <span class="req">*</span></label><select onchange="updateWriter(${i},'publisher',this.value)"><option value="">–</option>${writerPublisherOptions(e,w.publisher)}</select></div>
         <div class="field"><label class="field-label">Role <span class="req">*</span></label>
           <select onchange="updateWriter(${i},'role',this.value)">
-            <option value="Composer/Writer" ${w.role==='Composer/Writer'?'selected':''}>Composer/Writer</option>
-            <option value="Composer" ${w.role==='Composer'?'selected':''}>Composer</option>
-            <option value="Writer" ${w.role==='Writer'?'selected':''}>Writer</option>
+            ${optionList(['Composer/Writer','Composer','Writer'],w.role||'Composer/Writer')}
           </select>
         </div>
       </div></div>`).join('');
@@ -2161,7 +2176,7 @@ function renderTunesatWriterBlocks(){
           </div></div>
         <div class="field"><label class="field-label">First Name</label><input type="text" value="${escAttr(w.firstName||'')}" oninput="updateTsWriter(${i},'firstName',this.value)"></div>
         <div class="field"><label class="field-label">Last Name</label><input type="text" value="${escAttr(w.lastName||'')}" oninput="updateTsWriter(${i},'lastName',this.value)"></div>
-        <div class="field"><label class="field-label">PRO</label><select onchange="updateTsWriter(${i},'pro',this.value)"><option value="">–</option>${PROS.map(p=>`<option ${w.pro===p?'selected':''}>${p}</option>`).join('')}</select></div>
+        <div class="field"><label class="field-label">PRO</label><select onchange="updateTsWriter(${i},'pro',this.value)"><option value="">–</option>${optionList(PROS,w.pro)}</select></div>
         <div class="field"><label class="field-label">IPI</label><input type="text" value="${w.ipi||''}" placeholder="e.g., 123456789" oninput="updateTsWriter(${i},'ipi',this.value)"></div>
         <div class="field"><label class="field-label">Share %</label><input type="text" value="${w.share||''}" oninput="updateTsWriter(${i},'share',this.value)" placeholder="e.g., 100"></div>
         <div class="field"><label class="field-label">Publisher</label><select onchange="updateTsWriter(${i},'publisher',this.value)"><option value="">–</option>${writerPublisherOptions(e,w.publisher)}</select></div>
@@ -2180,7 +2195,7 @@ function renderTunesatPublisherBlocks(){
       <div class="field-grid cols-2">
         <div class="field"><label class="field-label">Company</label>
           ${publisherCompanyHtml(pub,i,'updateTsPublisher','tsPubName_')}</div>
-        <div class="field"><label class="field-label">PRO</label><select onchange="updateTsPublisher(${i},'pro',this.value)"><option value="">–</option>${PROS.map(p=>`<option ${pub.pro===p?'selected':''}>${p}</option>`).join('')}</select></div>
+        <div class="field"><label class="field-label">PRO</label><select onchange="updateTsPublisher(${i},'pro',this.value)"><option value="">–</option>${optionList(PROS,pub.pro)}</select></div>
         <div class="field"><label class="field-label">IPI</label><input type="text" value="${pub.ipi||''}" placeholder="e.g., 123456789" oninput="updateTsPublisher(${i},'ipi',this.value)"></div>
         <div class="field"><label class="field-label">Share %</label><input type="text" value="${pub.share||''}" oninput="updateTsPublisher(${i},'share',this.value)" placeholder="e.g., 100"></div>
       </div></div>`).join('')+capHint(e.publishers.length,2,'publishers');
@@ -2268,7 +2283,7 @@ document.addEventListener('mouseleave', (e) => {
 });
 
 // ─── STORAGE ──────────────────────────────────────────────────────
-function saveToStorage(){try{localStorage.setItem('ptb_tracks',JSON.stringify(tracks));localStorage.setItem('ptb_queue',JSON.stringify(queue));}catch(e){}if(queue.length)renderQueue();/* keeps queued titles and version counts current */}
+function saveToStorage(){let ok=true;try{localStorage.setItem('ptb_tracks',JSON.stringify(tracks));localStorage.setItem('ptb_queue',JSON.stringify(queue));}catch(e){ok=false;}if(queue.length)renderQueue();/* keeps queued titles and version counts current */return ok;}
 // "Alt-Country" was merged into "Alternative Country" — convert it in anything saved earlier (tracks, alternates, queue)
 function mergeLegacySubGenres(groups){
   groups.forEach(g=>[g.fullMix,...(g.alternates||[])].forEach(en=>{
@@ -2342,7 +2357,10 @@ const TS_HEADERS = ['Work Title','Alternate Title 1','Alternate Title 2','Altern
 function saEntryToRow(entry){
   const row=new Array(SA_HEADERS.length).fill('');
   const set=(h,v)=>{const i=SA_HEADERS.indexOf(h);if(i>=0)row[i]=v??'';};
-  set(' Title',entry.title);set('Filename',(entry.title||'Untitled')+' FLAVORLAB PTB.wav');
+  // Columns the form doesn't edit (Source Audio ID, Track Number, Length, Key, ...) come back exactly as imported
+  const ex=entry.extra||{};
+  Object.entries(ex).forEach(([h,v])=>set(h,v));
+  set(' Title',entry.title);set('Filename',ex['Filename']||((entry.title||'Untitled')+' FLAVORLAB PTB.wav'));
   set('Catalog',entry.catalog||"Producer's Toolbox");set('Label',entry.label||"Producer's Toolbox");
   set('Album',entry.album);set('Album Code',entry.albumCode);
   set('Artist', Array.isArray(entry.artist) ? entry.artist.join(', ') : (entry.artist || ''));
@@ -2353,11 +2371,11 @@ function saEntryToRow(entry){
   set('Moods',(entry.moods||[]).join(', '));set('Styles',(entry.styles||[]).join(', '));
   set('Style Of', Array.isArray(entry.styleOf) ? entry.styleOf.join(', ') : (entry.styleOf || ''));set('Instruments',(entry.instruments||[]).join(', '));
   set('Sub Genre',(entry.subGenres||[]).join(', '));set('Film/TV Genre',(entry.filmGenres||[]).join(', '));
-  set('Has MP3','Yes');set('Has AIFF','Yes');set('Has WAV','Yes');
+  set('Has MP3',ex['Has MP3']||'Yes');set('Has AIFF',ex['Has AIFF']||'Yes');set('Has WAV',ex['Has WAV']||'Yes');
   const pubs=['Publisher 1','Publisher 2','Publisher 3'];
-  (entry.publishers||[]).slice(0,3).forEach((pub,i)=>{const p=pubs[i];set(`${p} Company`,pub.company);set(`${p} Pro Affiliation`,pub.pro);set(`${p} CAE/IPI`,pub.ipi);set(`${p} Ownership Share`,pub.share);set(`${p} Role`,pub.role||'Original Publisher');});
+  (entry.publishers||[]).slice(0,3).forEach((pub,i)=>{const p=pubs[i];set(`${p} Company`,pub.company);set(`${p} Pro Affiliation`,pub.pro);set(`${p} CAE/IPI`,pub.ipi);set(`${p} Ownership Share`,pub.share);set(`${p} Role`,pub.role||'Original Publisher');set(`${p} Collection Share Percentage 1`,pub.collectionShare);set(`${p} Collection Share Territory 1`,pub.collectionTerritory);});
   const wrs=['Writer 1','Writer 2','Writer 3','Writer 4'];
-  (entry.writers||[]).slice(0,4).forEach((w,i)=>{const wr=wrs[i];set(`${wr} First Name`,w.firstName);set(`${wr} Last Name`,w.lastName);set(`${wr} Pro Affiliation`,w.pro);set(`${wr} CAE/IPI`,w.ipi);set(`${wr} Ownership Share`,w.share);set(`${wr} Publisher`,w.publisher);set(`${wr} Role`,w.role||'Composer/Writer');});
+  (entry.writers||[]).slice(0,4).forEach((w,i)=>{const wr=wrs[i];set(`${wr} First Name`,w.firstName);set(`${wr} Last Name`,w.lastName);set(`${wr} Pro Affiliation`,w.pro);set(`${wr} CAE/IPI`,w.ipi);set(`${wr} Ownership Share`,w.share);set(`${wr} Publisher`,w.publisher);set(`${wr} Company`,w.company);set(`${wr} Role`,w.role||'Composer/Writer');});
   return row;
 }
 
@@ -2408,6 +2426,148 @@ function exportCurrent(){
 }
 
 // ─── ADMIN ────────────────────────────────────────────────────────
+// ─── CSV IMPORT ───────────────────────────────────────────────────
+// Loads a SourceAudio / ProTunes or Tunesat CSV (one exported from here, or from SourceAudio) so its tracks can be edited and exported again.
+// Imported tracks are added to the export queue. Columns the form doesn't edit are kept and written back on export.
+const TRACK_ONLY_EXTRAS = ['Source Audio ID','Filename','Track Number','Length','ISWC','Master ID','Lyrics','PRO Work ID Number','Date Uploaded','BMG Date Added','Netmix Date Added','Protunes Date Added'];
+const SA_MANAGED = new Set([' Title','Catalog','Label','Album','Album Code','Artist','Tempo','BPM','Genre','Has Vocals','Explicit','ISRC','Description','Moods','Styles','Style Of','Instruments','Sub Genre','Film/TV Genre']);
+const ALL_STYLE_OF = [...new Set(Object.values(STYLE_OF_ARTISTS).flat())];
+const normHeader = h => String(h||'').replace(/\s*\/\s*/g,'/').replace(/\s+/g,' ').trim().toLowerCase();
+const newId = () => Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const plural = (n,w) => `${n} ${w}${n===1?'':'s'}`;
+const splitList = v => String(v||'').split(/\s*[,;|]\s*/).filter(Boolean);
+const canonical = (list,v) => (v && list.find(x=>x.toLowerCase()===v.toLowerCase())) || v; // match the app's spelling so checkboxes tick
+const yesNo = v => /^(y|yes|true|1)$/i.test(v)?'Yes':/^(n|no|false|0)$/i.test(v)?'No':v;
+const optionsOf = id => [...document.getElementById(id).options].map(o=>o.value).filter(Boolean);
+function tempoForBpm(v){const bpm=parseInt(v);if(isNaN(bpm))return '';return bpm<=89?'Slow (0-89 BPM)':bpm<=110?'Medium (90-110 BPM)':bpm<=130?'Fast (111-130 BPM)':'Very Fast (131+ BPM)';}
+
+function openImport(){document.getElementById('csvImportInput').click();}
+function onImportFile(input){const file=input.files&&input.files[0];input.value='';if(file)readImportFile(file);}
+function readImportFile(file){
+  file.arrayBuffer().then(buf=>{
+    let text=new TextDecoder('utf-8').decode(buf);
+    if(text.includes('�'))text=new TextDecoder('windows-1252').decode(buf); // saved by Excel as plain "CSV" rather than "CSV UTF-8"
+    importCsvText(text);
+  }).catch(()=>showToast("Couldn't read that file"));
+}
+// A CSV file can also be dropped anywhere on the page
+document.addEventListener('dragover',e=>{if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files'))e.preventDefault();});
+document.addEventListener('drop',e=>{const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(!f)return;e.preventDefault();readImportFile(f);});
+
+// CSV parser: quoted fields, doubled quotes, line breaks inside quotes; comma, semicolon or tab separated
+function parseCsv(text){
+  text=String(text).replace(/^﻿/,'');
+  const first=text.split(/\r?\n/,1)[0]||'', count=ch=>first.split(ch).length;
+  const delim=count(';')>count(',')&&count(';')>=count('\t')?';':count('\t')>count(',')?'\t':',';
+  const rows=[];let row=[],field='',inQ=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(inQ){if(c==='"'){if(text[i+1]==='"'){field+='"';i++;}else inQ=false;}else field+=c;}
+    else if(c==='"'&&field==='')inQ=true;
+    else if(c===delim){row.push(field);field='';}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(field);rows.push(row);row=[];field='';}
+    else field+=c;
+  }
+  if(field!==''||row.length){row.push(field);rows.push(row);}
+  return rows.filter(r=>r.some(v=>v.trim()!==''));
+}
+
+function importCsvText(text){
+  const rows=parseCsv(text);
+  if(rows.length<2){showToast('No tracks found in that CSV');return;}
+  const headers=rows[0],body=rows.slice(1);
+  const idx=new Map();headers.forEach((h,i)=>{const n=normHeader(h);if(n&&!idx.has(n))idx.set(n,i);});
+  const reader=r=>({
+    has:h=>idx.has(normHeader(h)),
+    get:h=>{const i=idx.get(normHeader(h));return i===undefined?'':String(r[i]??'').trim();},
+  });
+  const unknownCols=list=>{const known=new Set(list.filter(Boolean).map(normHeader));return headers.filter(h=>normHeader(h)&&!known.has(normHeader(h)));};
+  if(idx.has('work title'))return importTunesatRows(body,reader,unknownCols(TS_HEADERS));
+  if(idx.has('title')&&['album','album code','catalog','moods','filename','genre'].some(h=>idx.has(h)))return importSourceAudioRows(body,reader,unknownCols(SA_HEADERS));
+  showToast("Didn't recognise the columns. Import a SourceAudio / ProTunes CSV (with a Title column) or a Tunesat CSV (with a Work Title column).",false,7000);
+}
+
+function saRowToEntry(R){
+  const g=h=>R.get(h), list=(h,known)=>splitList(g(h)).map(v=>canonical(known,v));
+  const e=freshEntry(g('Title')||g('Filename').replace(/\.[a-z0-9]{2,4}$/i,'').replace(/\s*FLAVORLAB PTB$/i,''));
+  if(R.has('Catalog'))e.catalog=canonical(optionsOf('f_catalog'),g('Catalog'));
+  if(R.has('Label'))e.label=canonical(optionsOf('f_label'),g('Label'));
+  e.album=canonical(getAlbums().map(a=>a.name),g('Album'));
+  e.albumCode=g('Album Code')||((getAlbums().find(a=>a.name===e.album)||{}).code||'');
+  e.artist=splitList(g('Artist'));
+  e.bpm=g('BPM');e.tempo=canonical(optionsOf('f_tempo'),g('Tempo'))||tempoForBpm(e.bpm);
+  e.genre=list('Genre',GENRES);e.hasVocals=yesNo(g('Has Vocals'));e.explicit=yesNo(g('Explicit'));e.isrc=g('ISRC');
+  e.description=list('Description',DESCRIPTION_PHRASES);e.moods=list('Moods',MOODS);e.styles=list('Styles',STYLES);
+  e.styleOf=list('Style Of',ALL_STYLE_OF);e.instruments=list('Instruments',INSTRUMENTS);
+  e.subGenres=list('Sub Genre',SUB_GENRES);e.filmGenres=list('Film/TV Genre',FILM_GENRES);
+  e.duration=g('Length'); // also used as the Tunesat Duration
+  const pubs=[1,2,3].map(n=>{const p=`Publisher ${n}`,company=g(`${p} Company`);return {...blankPublisher(),company,pro:canonical(PROS,g(`${p} Pro Affiliation`)),ipi:g(`${p} CAE/IPI`),share:g(`${p} Ownership Share`),role:g(`${p} Role`)||'Original Publisher',collectionShare:g(`${p} Collection Share Percentage 1`),collectionTerritory:g(`${p} Collection Share Territory 1`),custom:!!company&&!isKnownPublisher(company)};}).filter(hasPubData);
+  if(pubs.length)e.publishers=pubs;
+  const wrs=[1,2,3,4].map(n=>{const w=`Writer ${n}`;return {...blankWriter(),firstName:g(`${w} First Name`),lastName:g(`${w} Last Name`),company:g(`${w} Company`),pro:canonical(PROS,g(`${w} Pro Affiliation`)),ipi:g(`${w} CAE/IPI`),share:g(`${w} Ownership Share`),publisher:canonical(PUBLISHERS.map(p=>p.name),g(`${w} Publisher`)),role:g(`${w} Role`)||'Composer/Writer'};}).filter(hasWriterData);
+  if(wrs.length)e.writers=wrs;
+  const extra={};
+  SA_HEADERS.forEach(h=>{if(!h||SA_MANAGED.has(h)||/^(Publisher|Writer) \d /.test(h))return;const v=g(h);if(v)extra[h]=v;});
+  if(Object.keys(extra).length)e.extra=extra;
+  return e;
+}
+// Exports list each full mix followed by its alternates, e.g. "Song" then "Song (Underscore)".
+// A row whose title is an earlier title plus " (…)" or " - …" (same album) becomes that track's alternate.
+function findImportParent(groups,e){
+  const t=e.title.trim().toLowerCase();let best=null;
+  groups.forEach(g=>{
+    const b=(g.fullMix.title||'').trim().toLowerCase();
+    if(!b||!(t.startsWith(b+' (')||t.startsWith(b+' - ')))return;
+    if(e.albumCode&&g.fullMix.albumCode&&e.albumCode!==g.fullMix.albumCode)return;
+    if(!best||b.length>best.fullMix.title.trim().length)best=g;
+  });
+  return best;
+}
+function importSourceAudioRows(body,reader,skipped){
+  const groups=[];let alts=0;
+  body.forEach(r=>{
+    const e=saRowToEntry(reader(r));if(!e.title)return;
+    const parent=findImportParent(groups,e);
+    if(parent){e.isAlt=true;parent.alternates.push(e);alts++;}
+    else groups.push({id:newId(),fullMix:e,alternates:[]});
+  });
+  if(!groups.length){showToast('No tracks with a Title found in that CSV');return;}
+  finishImport(groups,groups,'sourceaudio',plural(groups.length,'track')+(alts?' + '+plural(alts,'alternate'):''),skipped);
+}
+// Tunesat rows whose Work Title matches a track already here fill in that track; others become new tracks.
+function importTunesatRows(body,reader,skipped){
+  const created=[],touched=[];let matched=0;
+  body.forEach(r=>{
+    const R=reader(r),g=h=>R.get(h),title=g('Work Title');if(!title)return;
+    let grp=[...tracks,...created].find(t=>sameText(t.fullMix.title,title));
+    if(!grp){grp={id:newId(),fullMix:freshEntry(title),alternates:[]};created.push(grp);}
+    if(!touched.includes(grp)){touched.push(grp);if(!created.includes(grp))matched++;}
+    const fm=grp.fullMix;
+    [1,2,3,4].forEach(n=>{const v=g(`Alternate Title ${n}`);if(v&&!grp.alternates[n-1])fm['altTitle'+n]=v;});
+    if(g('ISRC')&&!fm.isrc)fm.isrc=g('ISRC');
+    if(g('Duration'))fm.duration=g('Duration');
+    if(g('Library'))fm.library=g('Library');
+    const wrs=[1,2,3].map(n=>{const w=`Writer ${n}`;return {...blankWriter(),firstName:g(`${w} First Name`),lastName:g(`${w} Last Name`),pro:canonical(PROS,g(`${w} PRO`)),ipi:g(`${w} IPI`),share:g(`${w} Share %`),publisher:canonical(PUBLISHERS.map(p=>p.name),g(`${w} Publisher`))};}).filter(hasWriterData);
+    if(wrs.length&&!fm.writers.some(hasWriterData))fm.writers=wrs; // a matched track keeps writers it already has
+    const pubs=[1,2].map(n=>{const p=`Publisher ${n}`,company=g(`${p} Name`);return {...blankPublisher(),company,pro:canonical(PROS,g(`${p} PRO`)),ipi:g(`${p} IPI`),share:g(`${p} Share %`),custom:!!company&&!isKnownPublisher(company)};}).filter(hasPubData);
+    if(pubs.length&&!fm.publishers.some(hasPubData))fm.publishers=pubs;
+  });
+  if(!touched.length){showToast('No tracks with a Work Title found in that CSV');return;}
+  const what=[created.length?plural(created.length,'new track'):'',matched?`${matched} matched to existing tracks`:''].filter(Boolean).join(' and ');
+  finishImport(created,touched,'tunesat',what,skipped);
+}
+function finishImport(created,touched,page,what,skipped){
+  mergeLegacySubGenres(created);
+  tracks.push(...created);
+  touched.forEach(g=>{if(!queue.includes(g.id))queue.push(g.id);});
+  currentTrackId=touched[0].id;currentAltIndex=null;
+  renderTrackList();
+  if(currentPage!==page)switchPage(page);else{loadEntryIntoForm();renderQueue();}
+  const saved=saveToStorage();
+  const skip=skipped.length?` Skipped ${plural(skipped.length,'column')} not in the ${page==='tunesat'?'Tunesat':'SourceAudio'} format: ${skipped.slice(0,3).join(', ')}${skipped.length>3?', …':''}.`:'';
+  const warn=saved?'':' Too much data to keep in this browser — export before closing the page.';
+  showToast(`Imported ${what} into the export queue.${skip}${warn}`,true,skipped.length||!saved?9000:5000);
+}
+
 function openAdmin(){document.getElementById('adminModal').style.display='flex';renderAdminAlbums();renderAdminArtists();renderAdminWriters();}
 function closeAdmin(){document.getElementById('adminModal').style.display='none';}
 
@@ -2457,9 +2617,9 @@ function removeCustomWriter(idx) {
   renderAdminWriters();
 }
 
-function showToast(msg,success=false){
+function showToast(msg,success=false,ms=2800){
   const t=document.getElementById('toast');t.textContent=msg;t.className='toast show'+(success?' success':'');
-  clearTimeout(window._toastTimer);window._toastTimer=setTimeout(()=>{t.className='toast';},2800);
+  clearTimeout(window._toastTimer);window._toastTimer=setTimeout(()=>{t.className='toast';},ms);
 }
 
 function init(){
