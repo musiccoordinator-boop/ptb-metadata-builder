@@ -450,7 +450,11 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
       <div id="page-tunesat" class="form-body" style="display:none">
         <div class="page-notice">
           <span class="page-notice-icon">📡</span>
-          <div>Export format for <strong>Tunesat</strong> registration — generates the CSV with Work Title, Alternate Titles, ISRC, writers, and publisher fields required for fingerprint registration.</div>
+          <div>Export format for <strong>Tunesat</strong> registration — generates the CSV with Work Title, Alternate Titles, ISRC, writers, and publisher fields required for fingerprint registration. Writers, publishers, ISRC and alternates are shared with the SourceAudio / ProTunes page, so you can edit them on either one.</div>
+        </div>
+        <div class="page-notice" id="tsAltNotice" style="display:none">
+          <span class="page-notice-icon">ℹ️</span>
+          <div>You have an alternate selected. Tunesat registers one work per track, so this page shows the <strong>full mix</strong>; alternates are listed under Alternate Titles.</div>
         </div>
 
         <div class="section">
@@ -458,29 +462,30 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
           <div class="field-grid cols-2">
             <div class="field">
               <label class="field-label">Work Title <span class="req">*</span></label>
-              <input type="text" id="t_workTitle" placeholder="e.g. Like Only They Could" oninput="syncTunesatField('workTitle',this.value)">
+              <input type="text" id="t_workTitle" placeholder="e.g. Like Only They Could" oninput="onTsWorkTitle(this.value)">
               <div class="field-hint">Main track title only — no "FLAVORLAB PTB"</div>
             </div>
             <div class="field">
               <label class="field-label">ISRC</label>
-              <input type="text" id="t_isrc" placeholder="e.g., QMHQS000000" oninput="syncTunesatField('ts_isrc',this.value)">
+              <input type="text" id="t_isrc" placeholder="e.g., QMHQS000000" oninput="onTsField('isrc',this.value)">
             </div>
             <div class="field">
               <label class="field-label">Alternate Title 1</label>
-              <input type="text" id="t_altTitle1" placeholder="e.g. Like Only They Could (Underscore)" oninput="syncTunesatField('altTitle1',this.value)">
+              <input type="text" id="t_altTitle1" placeholder="e.g. Like Only They Could (Underscore)" oninput="onTsAltTitle(1,this.value)">
             </div>
             <div class="field">
               <label class="field-label">Alternate Title 2</label>
-              <input type="text" id="t_altTitle2" placeholder="e.g. Like Only They Could (Drums & Bass)" oninput="syncTunesatField('altTitle2',this.value)">
+              <input type="text" id="t_altTitle2" placeholder="e.g. Like Only They Could (Drums & Bass)" oninput="onTsAltTitle(2,this.value)">
             </div>
             <div class="field">
               <label class="field-label">Alternate Title 3</label>
-              <input type="text" id="t_altTitle3" placeholder="Optional" oninput="syncTunesatField('altTitle3',this.value)">
+              <input type="text" id="t_altTitle3" placeholder="Optional" oninput="onTsAltTitle(3,this.value)">
             </div>
             <div class="field">
               <label class="field-label">Alternate Title 4</label>
-              <input type="text" id="t_altTitle4" placeholder="Optional" oninput="syncTunesatField('altTitle4',this.value)">
+              <input type="text" id="t_altTitle4" placeholder="Optional" oninput="onTsAltTitle(4,this.value)">
             </div>
+            <div class="field-hint" id="t_altHint" style="grid-column:span 2;margin-top:-2px"></div>
           </div>
         </div>
 
@@ -501,11 +506,11 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
           <div class="field-grid cols-2">
             <div class="field">
               <label class="field-label">Duration (mm:ss)</label>
-              <input type="text" id="t_duration" placeholder="e.g. 2:34" oninput="syncTunesatField('duration',this.value)">
+              <input type="text" id="t_duration" placeholder="e.g. 2:34" oninput="onTsField('duration',this.value)">
             </div>
             <div class="field">
               <label class="field-label">Library / Catalog</label>
-              <input type="text" id="t_library" value="Producer's Toolbox" oninput="syncTunesatField('library',this.value)">
+              <input type="text" id="t_library" value="Producer's Toolbox" oninput="onTsField('library',this.value)">
             </div>
           </div>
         </div>
@@ -1644,10 +1649,16 @@ function getArtists() { try { const s=localStorage.getItem('ptb_custom_artists')
 function getCustomWriters() { try { const s = localStorage.getItem('ptb_custom_writers'); return s ? JSON.parse(s) : []; } catch(e) { return []; } }
 function getCurrentTrackGroup() { return tracks.find(t=>t.id===currentTrackId)||null; }
 function getCurrentEntry() { const g=getCurrentTrackGroup(); if(!g)return null; return currentAltIndex===null?g.fullMix:g.alternates[currentAltIndex]||null; }
+// Tunesat registers one work per track, so its page always reads and writes the full mix.
+function getTunesatEntry() { const g=getCurrentTrackGroup(); return g?g.fullMix:null; }
 
 function freshEntry(title='',isAlt=false) {
-  return { title, isAlt, catalog:'', label:"Producer's Toolbox", album:'', albumCode:'', artist:[], tempo:'', bpm:'', genre:[], hasVocals:'', explicit:'', isrc:'', description:[], styleOf:[], moods:[], styles:[], instruments:[], filmGenres:[], subGenres:[], publishers:[{company:'',pro:'',ipi:'',share:'',role:'Original Publisher'}], writers:[{firstName:'',lastName:'',pro:'',ipi:'',share:'',publisher:'',role:'Composer/Writer',searchVal:''}], workTitle:'', altTitle1:'', altTitle2:'', altTitle3:'', altTitle4:'', ts_isrc:'', duration:'', library:"Producer's Toolbox", ts_writers:[{searchVal:'',firstName:'',lastName:'',pro:'',ipi:'',share:'',publisher:'',role:'C'}], ts_publishers:[{company:'',pro:'',ipi:'',share:''}] };
+  // Writers, publishers and ISRC are shared by the SourceAudio and Tunesat pages, so they are entered once.
+  // workTitle, altTitle1-4, duration and library are Tunesat-only extras, read from the full mix.
+  return { title, isAlt, catalog:'', label:"Producer's Toolbox", album:'', albumCode:'', artist:[], tempo:'', bpm:'', genre:[], hasVocals:'', explicit:'', isrc:'', description:[], styleOf:[], moods:[], styles:[], instruments:[], filmGenres:[], subGenres:[], publishers:[blankPublisher()], writers:[blankWriter()], workTitle:'', altTitle1:'', altTitle2:'', altTitle3:'', altTitle4:'', duration:'', library:"Producer's Toolbox" };
 }
+function blankPublisher(){ return {company:'',pro:'',ipi:'',share:'',role:'Original Publisher',custom:false}; }
+function blankWriter(){ return {firstName:'',lastName:'',pro:'',ipi:'',share:'',publisher:'',role:'Composer/Writer',searchVal:''}; }
 
 // ─── CONFIRM DIALOG ────────────────────────────────────────────────
 // Replaces the browser's confirm(), which sandboxed/embedded previews silently block (it returns false, so nothing happened).
@@ -1673,6 +1684,7 @@ function switchPage(page) {
   document.getElementById('page-tunesat').style.display = page==='tunesat'?'block':'none';
   document.getElementById('queuePageBadge').textContent = page==='sourceaudio'?'SA':'TS';
   renderQueue();
+  loadEntryIntoForm(); // both pages share writers, publishers and ISRC, so redraw from the latest data
 }
 
 // ─── ALBUMS & CATALOGS ───────────────────────────────────────────
@@ -1796,7 +1808,7 @@ function deleteTrack(id, e) {
   showConfirm(`Delete "${name}"${g && g.alternates.length ? ' and its alternates' : ''}?`, 'Delete', () => {
     tracks = tracks.filter(t => t.id !== id);
     if (currentTrackId === id) { currentTrackId = null; currentAltIndex = null; }
-    queue = queue.filter(q => q.id !== id);
+    queue = queue.filter(qid => qid !== id);
     renderTrackList(); renderQueue(); loadEntryIntoForm(); saveToStorage();
     showToast('Track deleted', true);
   });
@@ -1812,13 +1824,15 @@ function addAlternate() {
 function removeAlternate(idx) {
   const g=getCurrentTrackGroup();if(!g)return;g.alternates.splice(idx,1);
   if(currentAltIndex===idx){currentAltIndex=null;loadEntryIntoForm();}else if(currentAltIndex>idx)currentAltIndex--;
-  renderTrackList();renderAltChips();saveToStorage();
+  renderTrackList();renderAltChips();renderTunesatPage();saveToStorage();
 }
 
 // ─── COPY TRACK ────────────────────────────────────────────────────
 function promptCopyTrack(id, isQueue, e) {
   e.stopPropagation();
-  trackToCopy = isQueue ? queue[id].fullMix : tracks.find(t => t.id === id).fullMix;
+  // The queue holds track ids, so both rails copy from the live track
+  const g = tracks.find(t => t.id === id);
+  trackToCopy = g ? g.fullMix : null;
   if(!trackToCopy) return;
   document.getElementById('copySourceName').textContent = trackToCopy.title || 'Untitled';
   document.getElementById('copyTrackModal').style.display = 'flex';
@@ -1831,7 +1845,9 @@ function executeCopyTrack() {
   const id=Date.now().toString();
   const newEntry = freshEntry('Copy of ' + (trackToCopy.title || 'Untitled'));
   
-  selectedFields.forEach(f => {
+  // Some checkboxes cover more than one field (e.g. "Catalog / Label"), so copy every field each one stands for
+  const COPY_FIELD_GROUPS = { catalog: ['catalog', 'label'], album: ['album', 'albumCode'], tempo: ['tempo', 'bpm'] };
+  selectedFields.flatMap(f => COPY_FIELD_GROUPS[f] || [f]).forEach(f => {
     if(trackToCopy[f] !== undefined) {
       newEntry[f] = JSON.parse(JSON.stringify(trackToCopy[f]));
     }
@@ -1879,15 +1895,47 @@ function loadEntryIntoForm() {
   document.getElementById('instrNote').textContent=entry.isAlt?'✦ edit for this version only':'';
   renderPublisherBlocks();renderWriterBlocks();renderAltChips();
   
-  // Tunesat fields
-  ['workTitle','altTitle1','altTitle2','altTitle3','altTitle4','ts_isrc','duration','library'].forEach(f=>{const el=document.getElementById('t_'+f.replace('ts_',''));if(el)el.value=entry[f]||'';});
-  if(document.getElementById('t_isrc'))document.getElementById('t_isrc').value=entry.ts_isrc||'';
-  renderTunesatWriterBlocks();renderTunesatPublisherBlocks();
+  renderTunesatPage();
 }
 
 function onTitleChange(val){const e=getCurrentEntry();if(e){e.title=val;renderTrackList();renderAltChips();saveToStorage();}}
 function syncField(field,val){const e=getCurrentEntry();if(e){e[field]=val;saveToStorage();}}
-function syncTunesatField(field,val){const e=getCurrentEntry();if(e){e[field]=val;saveToStorage();}}
+
+// ─── TUNESAT WORK INFO ────────────────────────────────────────────
+function onTsField(field,val){const e=getTunesatEntry();if(e){e[field]=val;saveToStorage();}}
+// Work Title follows the track title until you type something different
+function onTsWorkTitle(val){const e=getTunesatEntry();if(!e)return;e.workTitle=(val.trim()===(e.title||'').trim())?'':val;saveToStorage();}
+// Alternate Title N is the title of the track's Nth alternate (renaming it here renames the alternate).
+// With no alternate in that slot it is a Tunesat-only title stored on the full mix.
+function onTsAltTitle(n,val){
+  const g=getCurrentTrackGroup();if(!g)return;
+  const alt=g.alternates[n-1];
+  if(alt){alt.title=val;renderTrackList();renderAltChips();}
+  else g.fullMix['altTitle'+n]=val;
+  saveToStorage();
+}
+function getTsAltTitles(g){return [1,2,3,4].map(n=>{const alt=g.alternates[n-1];return alt?(alt.title||''):(g.fullMix['altTitle'+n]||'');});}
+function renderTunesatPage(){
+  const g=getCurrentTrackGroup();if(!g)return;const fm=g.fullMix;
+  const setVal=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v||'';};
+  setVal('t_workTitle',fm.workTitle||fm.title);
+  setVal('t_isrc',fm.isrc);setVal('t_duration',fm.duration);setVal('t_library',fm.library);
+  const alts=getTsAltTitles(g);
+  [1,2,3,4].forEach(n=>{
+    const el=document.getElementById('t_altTitle'+n);if(!el)return;
+    el.value=alts[n-1];
+    const linked=!!g.alternates[n-1];
+    el.placeholder=linked?'Alternate '+n+' title':'Optional — or use + Add alternate';
+    el.title=linked?'Same as alternate '+n+' on the SourceAudio page — editing here renames it':'';
+  });
+  const altHint=document.getElementById('t_altHint');
+  if(altHint)altHint.textContent=g.alternates.length
+    ?`Filled from this track's alternates${g.alternates.length>4?' (first 4 of '+g.alternates.length+')':''}. Renaming one here renames it on the SourceAudio page too.`
+    :'Alternates you add with "+ Add alternate" fill these titles automatically.';
+  const notice=document.getElementById('tsAltNotice');
+  if(notice)notice.style.display=currentAltIndex===null?'none':'flex';
+  renderTunesatWriterBlocks();renderTunesatPublisherBlocks();
+}
 
 function onCheckChange(field, val, checked) {
   const e = getCurrentEntry(); if (!e) return;
@@ -1967,8 +2015,8 @@ function filterCheckboxes(input, groupId) {
 function writerSearch(idx,val){
   const e=getCurrentEntry();if(!e)return;e.writers[idx].searchVal=val;
   const wrap=document.getElementById(`writerSearchWrap_${idx}`);let drop=document.getElementById(`writerDrop_${idx}`);if(drop)drop.remove();
-  if(!val.trim())return;
-  const term = val.toLowerCase();
+  const term = val.trim().toLowerCase(); // ignore stray leading/trailing spaces
+  if(!term)return;
   const fullList = [...getCustomWriters(), ...WRITERS];
   const matches=fullList.filter(w=>w.display.toLowerCase().startsWith(term)).slice(0,12);
   if(!matches.length)return;
@@ -1986,10 +2034,10 @@ function selectWriter(idx,displayName){
 
 // ─── TUNESAT WRITER SEARCH ────────────────────────────────────────
 function tsWriterSearch(idx,val){
-  const e=getCurrentEntry();if(!e)return;e.ts_writers[idx].searchVal=val;
+  const e=getTunesatEntry();if(!e)return;e.writers[idx].searchVal=val;
   const wrap=document.getElementById(`tsWriterWrap_${idx}`);let drop=document.getElementById(`tsWriterDrop_${idx}`);if(drop)drop.remove();
-  if(!val.trim())return;
-  const term = val.toLowerCase();
+  const term = val.trim().toLowerCase(); // ignore stray leading/trailing spaces
+  if(!term)return;
   const fullList = [...getCustomWriters(), ...WRITERS];
   const matches=fullList.filter(w=>w.display.toLowerCase().startsWith(term)).slice(0,12);
   if(!matches.length)return;
@@ -1998,14 +2046,40 @@ function tsWriterSearch(idx,val){
   wrap.appendChild(drop);
 }
 function selectTsWriter(idx,displayName){
-  const e=getCurrentEntry();if(!e)return;
+  const e=getTunesatEntry();if(!e)return;
   const fullList = [...getCustomWriters(), ...WRITERS];
   const w=fullList.find(x=>x.display===displayName);if(!w)return;
-  e.ts_writers[idx]={...e.ts_writers[idx],searchVal:w.display,firstName:w.first,lastName:w.last,pro:w.pro,ipi:w.ipi,publisher:w.publisher,role:'C'};
+  e.writers[idx]={...e.writers[idx],searchVal:w.display,firstName:w.first,lastName:w.last,pro:w.pro,ipi:w.ipi,publisher:w.publisher,role:e.writers[idx].role||'Composer/Writer'};
   renderTunesatWriterBlocks();saveToStorage();
 }
 
 // ─── PUBLISHERS (SA) ──────────────────────────────────────────────
+// ─── PUBLISHER COMPANY (shared by both pages) ─────────────────────
+const isKnownPublisher = name => PUBLISHERS.some(p => p.name === name);
+// Company dropdown. "Other..." stays selected and shows a box for the publisher's name.
+function publisherCompanyHtml(pub,i,handler,idPrefix){
+  const isOther = !!pub.custom || (!!pub.company && !isKnownPublisher(pub.company));
+  return `<select onchange="${handler}(${i},'company',this.value)">
+            <option value="">–</option>
+            ${PUBLISHERS.map(p=>`<option value="${escAttr(p.name)}" ${!isOther&&pub.company===p.name?'selected':''}>${escAttr(p.name)}</option>`).join('')}
+            <option value="__other__" ${isOther?'selected':''}>Other...</option>
+          </select>
+          ${isOther?`<input type="text" id="${idPrefix}${i}" style="margin-top:6px" value="${escAttr(pub.company||'')}" placeholder="Type the publisher's name" oninput="${handler}(${i},'customName',this.value)">`:''}`;
+}
+// Applies a change to one publisher. Returns true when its block needs redrawing (the dropdown changed).
+function applyPublisherChange(pub,field,val){
+  if(field==='company'){
+    const known=PUBLISHERS.find(p=>p.name===val);
+    if(known){pub.company=known.name;pub.pro=known.pro;pub.ipi=known.ipi;pub.custom=false;}
+    else if(val==='__other__'){pub.company='';pub.pro='';pub.ipi='';pub.custom=true;}
+    else{pub.company='';pub.custom=false;}
+    return true;
+  }
+  if(field==='customName'){pub.company=val;pub.custom=true;return false;}
+  pub[field]=val;return false;
+}
+function focusCustomPublisher(idPrefix,idx,val){if(val==='__other__'){const el=document.getElementById(idPrefix+idx);if(el)el.focus();}}
+
 function renderPublisherBlocks(){
   const e=getCurrentEntry();if(!e)return;
   document.getElementById('publisherBlocks').innerHTML=e.publishers.map((pub,i)=>`
@@ -2013,11 +2087,7 @@ function renderPublisherBlocks(){
       <div class="party-block-header"><span class="party-block-title">Publisher ${i+1}</span>${i>0?`<button class="btn btn-danger btn-sm" onclick="removePublisher(${i})">Remove</button>`:''}</div>
       <div class="field-grid cols-2">
         <div class="field"><label class="field-label">Company <span class="req">*</span></label>
-          <select onchange="updatePublisher(${i},'company',this.value)">
-            <option value="">–</option>
-            ${PUBLISHERS.map(p=>`<option value="${p.name}" ${pub.company===p.name?'selected':''}>${p.name}</option>`).join('')}
-            <option value="__other__">Other...</option>
-          </select></div>
+          ${publisherCompanyHtml(pub,i,'updatePublisher','pubName_')}</div>
         <div class="field"><label class="field-label">PRO Affiliation <span class="req">*</span></label><select onchange="updatePublisher(${i},'pro',this.value)"><option value="">–</option>${PROS.map(p=>`<option ${pub.pro===p?'selected':''}>${p}</option>`).join('')}</select></div>
         <div class="field"><label class="field-label">CAE/IPI <span class="req">*</span></label><input type="text" value="${pub.ipi||''}" placeholder="e.g., 123456789" oninput="updatePublisher(${i},'ipi',this.value)"></div>
         <div class="field"><label class="field-label">Ownership Share <span class="req">*</span></label><input type="text" value="${pub.share||''}" placeholder="e.g., 100" oninput="updatePublisher(${i},'share',this.value)"></div>
@@ -2030,13 +2100,24 @@ function renderPublisherBlocks(){
 }
 function updatePublisher(idx,field,val){
   const e=getCurrentEntry();if(!e)return;
-  if(field==='company'){const known=PUBLISHERS.find(p=>p.name===val);if(known){e.publishers[idx].company=known.name;e.publishers[idx].pro=known.pro;e.publishers[idx].ipi=known.ipi;}else{e.publishers[idx].company=val==='__other__'?'':val;}renderPublisherBlocks();}
-  else{e.publishers[idx][field]=val;}saveToStorage();
+  if(applyPublisherChange(e.publishers[idx],field,val)){renderPublisherBlocks();focusCustomPublisher('pubName_',idx,val);}
+  if(field==='company'||field==='customName')renderWriterBlocks(); // keeps the Publishing Interest choices current
+  saveToStorage();
 }
-function addPublisher(){const e=getCurrentEntry();if(!e)return;e.publishers.push({company:'',pro:'',ipi:'',share:'',role:'Original Publisher'});renderPublisherBlocks();saveToStorage();}
+function addPublisher(){const e=getCurrentEntry();if(!e)return;e.publishers.push(blankPublisher());renderPublisherBlocks();saveToStorage();}
 function removePublisher(idx){const e=getCurrentEntry();if(!e)return;e.publishers.splice(idx,1);renderPublisherBlocks();saveToStorage();}
 
 // ─── WRITERS (SA) ──────────────────────────────────────────────────
+// Text for the "Search writer" box: what was typed, else the chosen name. Blank rows stay empty so the placeholder shows.
+function writerSearchText(w){return String(w.searchVal||'').trim()||[w.firstName,w.lastName].filter(Boolean).join(' ');}
+// Publishing Interest choices: the house publishers, any custom publisher named on this track, and the writer's current value
+function writerPublisherOptions(entry,current){
+  const names=[...new Set([...PUBLISHERS.map(p=>p.name),...(entry.publishers||[]).map(p=>(p.company||'').trim()).filter(Boolean),...(current?[current]:[])])];
+  return names.map(n=>`<option value="${escAttr(n)}" ${current===n?'selected':''}>${escAttr(n)}</option>`).join('');
+}
+// Tunesat's CSV has fewer writer/publisher columns than SourceAudio's
+function capHint(count,max,what){return count>max?`<div class="field-hint" style="margin:2px 0 4px">Tunesat's CSV has room for ${max} ${what} — the rest are exported to SourceAudio only.</div>`:'';}
+
 function renderWriterBlocks(){
   const e=getCurrentEntry();if(!e)return;
   document.getElementById('writerBlocks').innerHTML=e.writers.map((w,i)=>`
@@ -2045,14 +2126,14 @@ function renderWriterBlocks(){
       <div class="field-grid cols-2">
         <div class="field" style="grid-column:span 2"><label class="field-label">Search writer</label>
           <div class="writer-search-wrap" id="writerSearchWrap_${i}">
-            <input type="text" value="${escAttr(w.searchVal||w.firstName+' '+w.lastName||'')}" oninput="writerSearch(${i},this.value)" placeholder="Search…" autocomplete="off">
+            <input type="text" value="${escAttr(writerSearchText(w))}" oninput="writerSearch(${i},this.value)" placeholder="Search…" autocomplete="off">
           </div></div>
         <div class="field"><label class="field-label">First Name <span class="req">*</span></label><input type="text" value="${escAttr(w.firstName||'')}" oninput="updateWriter(${i},'firstName',this.value)"></div>
         <div class="field"><label class="field-label">Last Name <span class="req">*</span></label><input type="text" value="${escAttr(w.lastName||'')}" oninput="updateWriter(${i},'lastName',this.value)"></div>
         <div class="field"><label class="field-label">PRO Affiliation <span class="req">*</span></label><select onchange="updateWriter(${i},'pro',this.value)"><option value="">–</option>${PROS.map(p=>`<option ${w.pro===p?'selected':''}>${p}</option>`).join('')}</select></div>
         <div class="field"><label class="field-label">CAE/IPI <span class="req">*</span></label><input type="text" value="${w.ipi||''}" placeholder="e.g., 123456789" oninput="updateWriter(${i},'ipi',this.value)"></div>
         <div class="field"><label class="field-label">Ownership Share <span class="req">*</span></label><input type="text" value="${w.share||''}" placeholder="e.g., 100" oninput="updateWriter(${i},'share',this.value)"></div>
-        <div class="field"><label class="field-label">Publishing Interest <span class="req">*</span></label><select onchange="updateWriter(${i},'publisher',this.value)"><option value="">–</option>${PUBLISHERS.map(p=>`<option ${w.publisher===p.name?'selected':''}>${p.name}</option>`).join('')}</select></div>
+        <div class="field"><label class="field-label">Publishing Interest <span class="req">*</span></label><select onchange="updateWriter(${i},'publisher',this.value)"><option value="">–</option>${writerPublisherOptions(e,w.publisher)}</select></div>
         <div class="field"><label class="field-label">Role <span class="req">*</span></label>
           <select onchange="updateWriter(${i},'role',this.value)">
             <option value="Composer/Writer" ${w.role==='Composer/Writer'?'selected':''}>Composer/Writer</option>
@@ -2063,57 +2144,55 @@ function renderWriterBlocks(){
       </div></div>`).join('');
 }
 function updateWriter(idx,field,val){const e=getCurrentEntry();if(!e)return;e.writers[idx][field]=val;saveToStorage();}
-function addWriter(){const e=getCurrentEntry();if(!e)return;e.writers.push({firstName:'',lastName:'',pro:'',ipi:'',share:'',publisher:'',role:'Composer/Writer',searchVal:''});renderWriterBlocks();saveToStorage();}
+function addWriter(){const e=getCurrentEntry();if(!e)return;e.writers.push(blankWriter());renderWriterBlocks();saveToStorage();}
 function removeWriter(idx){const e=getCurrentEntry();if(!e)return;e.writers.splice(idx,1);renderWriterBlocks();saveToStorage();}
 
 // ─── PUBLISHERS / WRITERS (TUNESAT) ───────────────────────────────
 function renderTunesatWriterBlocks(){
-  const e=getCurrentEntry();if(!e)return;
-  if(!e.ts_writers||!e.ts_writers.length)e.ts_writers=[{searchVal:'',firstName:'',lastName:'',pro:'',ipi:'',share:'',publisher:'',role:'C'}];
-  document.getElementById('ts_writerBlocks').innerHTML=e.ts_writers.map((w,i)=>`
+  const e=getTunesatEntry();if(!e)return;
+  if(!Array.isArray(e.writers)||!e.writers.length)e.writers=[blankWriter()];
+  document.getElementById('ts_writerBlocks').innerHTML=e.writers.map((w,i)=>`
     <div class="party-block">
       <div class="party-block-header"><span class="party-block-title">Writer ${i+1}</span>${i>0?`<button class="btn btn-danger btn-sm" onclick="removeTsWriter(${i})">Remove</button>`:''}</div>
       <div class="field-grid cols-2">
         <div class="field" style="grid-column:span 2"><label class="field-label">Search writer</label>
           <div class="writer-search-wrap" id="tsWriterWrap_${i}">
-            <input type="text" value="${escAttr(w.searchVal||w.firstName+' '+w.lastName||'')}" oninput="tsWriterSearch(${i},this.value)" placeholder="Search…" autocomplete="off">
+            <input type="text" value="${escAttr(writerSearchText(w))}" oninput="tsWriterSearch(${i},this.value)" placeholder="Search…" autocomplete="off">
           </div></div>
         <div class="field"><label class="field-label">First Name</label><input type="text" value="${escAttr(w.firstName||'')}" oninput="updateTsWriter(${i},'firstName',this.value)"></div>
         <div class="field"><label class="field-label">Last Name</label><input type="text" value="${escAttr(w.lastName||'')}" oninput="updateTsWriter(${i},'lastName',this.value)"></div>
         <div class="field"><label class="field-label">PRO</label><select onchange="updateTsWriter(${i},'pro',this.value)"><option value="">–</option>${PROS.map(p=>`<option ${w.pro===p?'selected':''}>${p}</option>`).join('')}</select></div>
         <div class="field"><label class="field-label">IPI</label><input type="text" value="${w.ipi||''}" placeholder="e.g., 123456789" oninput="updateTsWriter(${i},'ipi',this.value)"></div>
         <div class="field"><label class="field-label">Share %</label><input type="text" value="${w.share||''}" oninput="updateTsWriter(${i},'share',this.value)" placeholder="e.g., 100"></div>
-        <div class="field"><label class="field-label">Publisher</label><select onchange="updateTsWriter(${i},'publisher',this.value)"><option value="">–</option>${PUBLISHERS.map(p=>`<option ${w.publisher===p.name?'selected':''}>${p.name}</option>`).join('')}</select></div>
-      </div></div>`).join('');
+        <div class="field"><label class="field-label">Publisher</label><select onchange="updateTsWriter(${i},'publisher',this.value)"><option value="">–</option>${writerPublisherOptions(e,w.publisher)}</select></div>
+      </div></div>`).join('')+capHint(e.writers.length,3,'writers');
 }
-function updateTsWriter(idx,field,val){const e=getCurrentEntry();if(!e)return;e.ts_writers[idx][field]=val;saveToStorage();}
-function addTunesatWriter(){const e=getCurrentEntry();if(!e)return;if(!e.ts_writers)e.ts_writers=[];e.ts_writers.push({searchVal:'',firstName:'',lastName:'',pro:'',ipi:'',share:'',publisher:'',role:'C'});renderTunesatWriterBlocks();saveToStorage();}
-function removeTsWriter(idx){const e=getCurrentEntry();if(!e)return;e.ts_writers.splice(idx,1);renderTunesatWriterBlocks();saveToStorage();}
+function updateTsWriter(idx,field,val){const e=getTunesatEntry();if(!e)return;e.writers[idx][field]=val;saveToStorage();}
+function addTunesatWriter(){const e=getTunesatEntry();if(!e)return;e.writers.push(blankWriter());renderTunesatWriterBlocks();saveToStorage();}
+function removeTsWriter(idx){const e=getTunesatEntry();if(!e)return;e.writers.splice(idx,1);renderTunesatWriterBlocks();saveToStorage();}
 
 function renderTunesatPublisherBlocks(){
-  const e=getCurrentEntry();if(!e)return;
-  if(!e.ts_publishers||!e.ts_publishers.length)e.ts_publishers=[{company:'',pro:'',ipi:'',share:''}];
-  document.getElementById('ts_publisherBlocks').innerHTML=e.ts_publishers.map((pub,i)=>`
+  const e=getTunesatEntry();if(!e)return;
+  if(!Array.isArray(e.publishers)||!e.publishers.length)e.publishers=[blankPublisher()];
+  document.getElementById('ts_publisherBlocks').innerHTML=e.publishers.map((pub,i)=>`
     <div class="party-block">
       <div class="party-block-header"><span class="party-block-title">Publisher ${i+1}</span>${i>0?`<button class="btn btn-danger btn-sm" onclick="removeTsPublisher(${i})">Remove</button>`:''}</div>
       <div class="field-grid cols-2">
         <div class="field"><label class="field-label">Company</label>
-          <select onchange="updateTsPublisher(${i},'company',this.value)">
-            <option value="">–</option>
-            ${PUBLISHERS.map(p=>`<option value="${p.name}" ${pub.company===p.name?'selected':''}>${p.name}</option>`).join('')}
-          </select></div>
+          ${publisherCompanyHtml(pub,i,'updateTsPublisher','tsPubName_')}</div>
         <div class="field"><label class="field-label">PRO</label><select onchange="updateTsPublisher(${i},'pro',this.value)"><option value="">–</option>${PROS.map(p=>`<option ${pub.pro===p?'selected':''}>${p}</option>`).join('')}</select></div>
         <div class="field"><label class="field-label">IPI</label><input type="text" value="${pub.ipi||''}" placeholder="e.g., 123456789" oninput="updateTsPublisher(${i},'ipi',this.value)"></div>
         <div class="field"><label class="field-label">Share %</label><input type="text" value="${pub.share||''}" oninput="updateTsPublisher(${i},'share',this.value)" placeholder="e.g., 100"></div>
-      </div></div>`).join('');
+      </div></div>`).join('')+capHint(e.publishers.length,2,'publishers');
 }
 function updateTsPublisher(idx,field,val){
-  const e=getCurrentEntry();if(!e)return;
-  if(field==='company'){const known=PUBLISHERS.find(p=>p.name===val);if(known){e.ts_publishers[idx].company=known.name;e.ts_publishers[idx].pro=known.pro;e.ts_publishers[idx].ipi=known.ipi;}else{e.ts_publishers[idx].company=val;}renderTunesatPublisherBlocks();}
-  else{e.ts_publishers[idx][field]=val;}saveToStorage();
+  const e=getTunesatEntry();if(!e)return;
+  if(applyPublisherChange(e.publishers[idx],field,val)){renderTunesatPublisherBlocks();focusCustomPublisher('tsPubName_',idx,val);}
+  if(field==='company'||field==='customName')renderTunesatWriterBlocks(); // keeps the Publisher choices current
+  saveToStorage();
 }
-function addTunesatPublisher(){const e=getCurrentEntry();if(!e)return;if(!e.ts_publishers)e.ts_publishers=[];e.ts_publishers.push({company:'',pro:'',ipi:'',share:''});renderTunesatPublisherBlocks();saveToStorage();}
-function removeTsPublisher(idx){const e=getCurrentEntry();if(!e)return;e.ts_publishers.splice(idx,1);renderTunesatPublisherBlocks();saveToStorage();}
+function addTunesatPublisher(){const e=getTunesatEntry();if(!e)return;e.publishers.push(blankPublisher());renderTunesatPublisherBlocks();saveToStorage();}
+function removeTsPublisher(idx){const e=getTunesatEntry();if(!e)return;e.publishers.splice(idx,1);renderTunesatPublisherBlocks();saveToStorage();}
 
 // ─── ALT CHIPS ────────────────────────────────────────────────────
 function renderAltChips(){
@@ -2151,28 +2230,32 @@ function renderTrackList(){
 }
 
 // ─── QUEUE ────────────────────────────────────────────────────────
+// The queue holds track ids, not copies, so the export always uses each track's latest edits and alternates.
+function getQueuedGroups(){return queue.map(id=>tracks.find(t=>t.id===id)).filter(Boolean);}
 function addToQueue(){
   const g=getCurrentTrackGroup();if(!g)return;
-  if(queue.find(q=>q.id===g.id)){showToast('Already in queue');return;}
-  queue.push(JSON.parse(JSON.stringify(g)));
+  if(queue.includes(g.id)){showToast('Already in queue — your latest edits will be exported');return;}
+  queue.push(g.id);
   renderQueue();showToast('Added to export queue ✓',true);saveToStorage();
 }
 function renderQueue(){
   const container=document.getElementById('queueItems'),countEl=document.getElementById('queueCount');
-  if(!queue.length){container.innerHTML=`<div class="empty-state" style="height:200px"><div style="font-size:20px">📤</div><p style="font-size:12px">Add tracks to queue then export</p></div>`;countEl.innerHTML='Queue is empty';return;}
-  container.innerHTML=queue.map((g,i)=>`
+  const groups=getQueuedGroups();
+  if(!groups.length){container.innerHTML=`<div class="empty-state" style="height:200px"><div style="font-size:20px">📤</div><p style="font-size:12px">Add tracks to queue then export</p></div>`;countEl.innerHTML='Queue is empty';return;}
+  container.innerHTML=groups.map(g=>`
     <div class="queue-item">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
         <div style="overflow:hidden"><div class="queue-item-name">${g.fullMix.title||'Untitled'}</div><div class="queue-item-meta">${1+g.alternates.length} version${g.alternates.length?'s':''} · ${(Array.isArray(g.fullMix.genre) ? g.fullMix.genre.join(', ') : g.fullMix.genre) || '—'}</div></div>
         <div class="queue-item-actions" style="right:4px; top:4px;">
-            <button class="btn btn-action" title="Copy to new track" onclick="promptCopyTrack(${i}, true, event)">⎘</button>
-            <button class="btn btn-danger btn-sm" onclick="removeFromQueue(${i})" style="padding:2px 6px;flex-shrink:0">×</button>
+            <button class="btn btn-action" title="Copy to new track" onclick="promptCopyTrack('${g.id}', true, event)">⎘</button>
+            <button class="btn btn-danger btn-sm" onclick="removeFromQueue('${g.id}')" style="padding:2px 6px;flex-shrink:0">×</button>
         </div>
       </div></div>`).join('');
-  const total=queue.reduce((s,g)=>s+1+g.alternates.length,0);
-  countEl.innerHTML=`<span>${queue.length}</span> track${queue.length>1?'s':''} · <span>${total}</span> rows`;
+  // SourceAudio exports a row per version; Tunesat exports one row per track
+  const total=currentPage==='tunesat'?groups.length:groups.reduce((s,g)=>s+1+g.alternates.length,0);
+  countEl.innerHTML=`<span>${groups.length}</span> track${groups.length>1?'s':''} · <span>${total}</span> rows`;
 }
-function removeFromQueue(idx){queue.splice(idx,1);renderQueue();saveToStorage();}
+function removeFromQueue(id){queue=queue.filter(qid=>qid!==id);renderQueue();saveToStorage();}
 
 // ─── EXIT INTENT MODAL ────────────────────────────────────────────
 let exitPromptShown = sessionStorage.getItem('exitPromptShown');
@@ -2185,7 +2268,7 @@ document.addEventListener('mouseleave', (e) => {
 });
 
 // ─── STORAGE ──────────────────────────────────────────────────────
-function saveToStorage(){try{localStorage.setItem('ptb_tracks',JSON.stringify(tracks));localStorage.setItem('ptb_queue',JSON.stringify(queue));}catch(e){}}
+function saveToStorage(){try{localStorage.setItem('ptb_tracks',JSON.stringify(tracks));localStorage.setItem('ptb_queue',JSON.stringify(queue));}catch(e){}if(queue.length)renderQueue();/* keeps queued titles and version counts current */}
 // "Alt-Country" was merged into "Alternative Country" — convert it in anything saved earlier (tracks, alternates, queue)
 function mergeLegacySubGenres(groups){
   groups.forEach(g=>[g.fullMix,...(g.alternates||[])].forEach(en=>{
@@ -2194,7 +2277,53 @@ function mergeLegacySubGenres(groups){
     }
   }));
 }
-function loadFromStorage(){try{const t=localStorage.getItem('ptb_tracks'),q=localStorage.getItem('ptb_queue');if(t)tracks=JSON.parse(t);if(q)queue=JSON.parse(q);mergeLegacySubGenres(tracks);mergeLegacySubGenres(queue);}catch(e){}renderTrackList();renderQueue();}
+// ─── MIGRATING OLDER SAVES ────────────────────────────────────────
+const hasWriterData = w => !!(w && (w.firstName || w.lastName || w.ipi));
+const hasPubData = p => !!(p && (p.company || p.ipi));
+const sameText = (a,b) => String(a||'').trim().toLowerCase() === String(b||'').trim().toLowerCase();
+// Older versions kept separate Tunesat writers, publishers and ISRC. Fold them into the shared fields without losing anything.
+function migrateEntry(en){
+  if(!en)return;
+  if(en.ts_isrc && !en.isrc) en.isrc = en.ts_isrc;
+  if(!Array.isArray(en.writers)) en.writers = [];
+  if(!Array.isArray(en.publishers)) en.publishers = [];
+  if(Array.isArray(en.ts_writers)){
+    const kept = en.writers.filter(hasWriterData);
+    const extra = en.ts_writers.filter(hasWriterData)
+      .filter(t => !kept.some(w => (t.ipi && w.ipi === t.ipi) || (sameText(w.firstName,t.firstName) && sameText(w.lastName,t.lastName))))
+      .map(t => ({...blankWriter(), firstName:t.firstName||'', lastName:t.lastName||'', pro:t.pro||'', ipi:t.ipi||'', share:t.share||'', publisher:t.publisher||'', searchVal:t.searchVal||''}));
+    if(extra.length) en.writers = [...kept, ...extra];
+  }
+  if(Array.isArray(en.ts_publishers)){
+    const kept = en.publishers.filter(hasPubData);
+    const extra = en.ts_publishers.filter(hasPubData)
+      .filter(t => !kept.some(p => sameText(p.company,t.company) || (t.ipi && p.ipi === t.ipi)))
+      .map(t => ({...blankPublisher(), company:t.company||'', pro:t.pro||'', ipi:t.ipi||'', share:t.share||''}));
+    if(extra.length) en.publishers = [...kept, ...extra];
+  }
+  delete en.ts_isrc; delete en.ts_writers; delete en.ts_publishers;
+  en.writers.forEach(w => { if(typeof w.searchVal === 'string') w.searchVal = w.searchVal.trim(); });
+  if(!en.writers.length) en.writers = [blankWriter()];
+  if(!en.publishers.length) en.publishers = [blankPublisher()];
+}
+function loadFromStorage(){
+  try{
+    const t=localStorage.getItem('ptb_tracks'),q=localStorage.getItem('ptb_queue');
+    if(t)tracks=JSON.parse(t);
+    // Older versions saved a frozen copy of each queued track. Keep only its id so exports use the live track
+    // (the copy is restored as a track only if that track no longer exists).
+    queue=[];
+    (q?JSON.parse(q):[]).forEach(item=>{
+      const id=typeof item==='string'?item:(item&&item.id);
+      if(!id)return;
+      if(typeof item==='object'&&!tracks.some(g=>g.id===id))tracks.push(item);
+      if(!queue.includes(id))queue.push(id);
+    });
+    mergeLegacySubGenres(tracks);
+    tracks.forEach(g=>[g.fullMix,...(g.alternates||[])].forEach(migrateEntry));
+  }catch(e){}
+  renderTrackList();renderQueue();
+}
 function clearAll(){
   showConfirm('Clear all tracks and the export queue?', 'Clear all', () => {
     tracks=[];queue=[];currentTrackId=null;currentAltIndex=null;
@@ -2232,18 +2361,18 @@ function saEntryToRow(entry){
   return row;
 }
 
-function tsEntryToRow(entry){
+function tsGroupToRow(g){
+  const entry=g.fullMix;
   const row=new Array(TS_HEADERS.length).fill('');
   const set=(h,v)=>{const i=TS_HEADERS.indexOf(h);if(i>=0)row[i]=v??'';};
   set('Work Title',entry.workTitle||entry.title);
-  set('Alternate Title 1',entry.altTitle1);set('Alternate Title 2',entry.altTitle2);
-  set('Alternate Title 3',entry.altTitle3);set('Alternate Title 4',entry.altTitle4);
-  set('ISRC',entry.ts_isrc||entry.isrc);set('Duration',entry.duration);
+  getTsAltTitles(g).forEach((t,i)=>set(`Alternate Title ${i+1}`,t));
+  set('ISRC',entry.isrc);set('Duration',entry.duration);
   set('Library',entry.library||"Producer's Toolbox");
   const wrs=['Writer 1','Writer 2','Writer 3'];
-  (entry.ts_writers||[]).slice(0,3).forEach((w,i)=>{const wr=wrs[i];set(`${wr} First Name`,w.firstName);set(`${wr} Last Name`,w.lastName);set(`${wr} PRO`,w.pro);set(`${wr} IPI`,w.ipi);set(`${wr} Share %`,w.share);set(`${wr} Publisher`,w.publisher);});
+  (entry.writers||[]).slice(0,3).forEach((w,i)=>{const wr=wrs[i];set(`${wr} First Name`,w.firstName);set(`${wr} Last Name`,w.lastName);set(`${wr} PRO`,w.pro);set(`${wr} IPI`,w.ipi);set(`${wr} Share %`,w.share);set(`${wr} Publisher`,w.publisher);});
   const pubs=['Publisher 1','Publisher 2'];
-  (entry.ts_publishers||[]).slice(0,2).forEach((pub,i)=>{const p=pubs[i];set(`${p} Name`,pub.company);set(`${p} PRO`,pub.pro);set(`${p} IPI`,pub.ipi);set(`${p} Share %`,pub.share);});
+  (entry.publishers||[]).slice(0,2).forEach((pub,i)=>{const p=pubs[i];set(`${p} Name`,pub.company);set(`${p} PRO`,pub.pro);set(`${p} IPI`,pub.ipi);set(`${p} Share %`,pub.share);});
   return row;
 }
 
@@ -2265,14 +2394,15 @@ function downloadCsv(rows, filename) {
 }
 
 function exportCurrent(){
-  if(!queue.length){showToast('Queue is empty — add tracks first');return;}
+  const groups=getQueuedGroups();
+  if(!groups.length){showToast('Queue is empty — add tracks first');return;}
   if(currentPage==='sourceaudio'){
     const rows=[SA_HEADERS];
-    queue.forEach(g=>{rows.push(saEntryToRow(g.fullMix));g.alternates.forEach(alt=>rows.push(saEntryToRow(alt)));});
+    groups.forEach(g=>{rows.push(saEntryToRow(g.fullMix));g.alternates.forEach(alt=>rows.push(saEntryToRow(alt)));});
     downloadCsv(rows,'PTB_SourceAudio_Export.csv');showToast('SourceAudio export ready ✓',true);
   } else {
     const rows=[TS_HEADERS];
-    queue.forEach(g=>{rows.push(tsEntryToRow(g.fullMix));});
+    groups.forEach(g=>rows.push(tsGroupToRow(g)));
     downloadCsv(rows,'PTB_Tunesat_Export.csv');showToast('Tunesat export ready ✓',true);
   }
 }
